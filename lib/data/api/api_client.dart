@@ -28,8 +28,11 @@ class ApiClient {
   final http.Client _http;
   final String baseUrl;
 
-  Future<Object?> get(String path, {Map<String, String>? query}) =>
-      _send('GET', path, query: query);
+  Future<Object?> get(
+    String path, {
+    Map<String, String>? query,
+    Map<String, String>? headers,
+  }) => _send('GET', path, query: query, headers: headers);
 
   Future<Object?> post(String path, {Object? body}) =>
       _send('POST', path, body: body);
@@ -57,10 +60,12 @@ class ApiClient {
     String method,
     String path, {
     Map<String, String>? query,
+    Map<String, String>? headers,
     Object? body,
   }) async {
     final request = http.Request(method, buildUri(path, query: query))
       ..headers['Accept'] = 'application/json';
+    if (headers != null) request.headers.addAll(headers);
     if (body != null) {
       request
         ..headers['Content-Type'] = 'application/json; charset=utf-8'
