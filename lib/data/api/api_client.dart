@@ -54,8 +54,6 @@ class ApiClient {
   }
 
   /// 앱이 끝날 때 연결을 닫습니다.
-  Future<http.StreamedResponse> sendStream(http.BaseRequest request) =>
-      _http.send(request);
   void close() => _http.close();
 
   Future<Object?> _send(

@@ -3,64 +3,82 @@ import 'dart:convert';
 
 import 'package:bazaar_kiosk/data/api/api_client.dart';
 import 'package:bazaar_kiosk/data/repositories/board_repository.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
 void main() {
-  test('연결 코드는 앞자리 0을 보존하고 기기 토큰은 인증 헤더로만 전달한다', () async {
-    final repo = BoardRepository(
-      ApiClient(
-        httpClient: MockClient((req) async {
-          if (req.url.path == '/boards/connect') {
-            expect(req.method, 'POST');
-            expect(jsonDecode(req.body), {'boothCode': '012345'});
-            expect(req.headers['Authorization'], isNull);
-            return http.Response('{"token":"test-token","boothId":23}', 200);
-          }
-          expect(req.url.path, '/boards/me');
-          expect(req.headers['Authorization'], 'Board test-token');
-          return http.Response('{"booth":{"id":23},"menus":[]}', 200);
-        }),
-      ),
+  TestWidgetsFlutterBinding.ensureInitialized();
+  setUp(() => FlutterSecureStorage.setMockInitialValues({}));
+  test('6자리 코드로 연결하고 재시작 후 토큰을 복원한다', () async {
+    final api = ApiClient(
+      httpClient: MockClient((req) async {
+        if (req.url.path == '/boards/connect') {
+          expect(jsonDecode(req.body), {'boothCode': '012345'});
+          expect(req.headers['Authorization'], isNull);
+          return http.Response('{"token":"device","boothId":23}', 200);
+        }
+        expect(req.url.path, '/boards/me');
+        expect(req.headers['Authorization'], 'Board device');
+        return http.Response('{}', 200);
+      }),
     );
-    final token = await repo.connect('012345');
-    expect((await repo.snapshot(token))['menus'], isEmpty);
+    final board = BoardRepository(api);
+    await expectLater(board.connect('123'), throwsFormatException);
+    expect(await board.connect('012345'), 23);
+    final restored = BoardRepository(api);
+    await restored.snapshot();
+    expect(restored.connection, BoardConnection.connected);
   });
 
-  test('SSE는 주석과 모르는 이벤트를 무시하고 메뉴·상태·QR 변경 시 갱신한다', () async {
-    final repo = BoardRepository(
-      ApiClient(
-        httpClient: MockClient((req) async {
-          expect(req.url.path, '/boards/me/stream');
-          expect(req.headers['Authorization'], 'Board test-token');
-          expect(req.headers['Accept'], 'text/event-stream');
-          return http.Response(
-            ':ping\n\nevent: ignore\ndata: {}\n\nevent: menu.updated\ndata: {}\n\nevent: booth.status\ndata: {}\n\nevent: qr.reissued\ndata: {}\n\n',
-            200,
-          );
-        }),
-      ),
-    );
-    expect(
-      await repo.changes('test-token', Completer<void>().future).length,
-      4,
-    );
-  });
+  for (final entry in {
+    'BOARD_REPLACED': BoardConnection.replaced,
+    'TOKEN_EXPIRED': BoardConnection.expired,
+    'UNAUTHORIZED': BoardConnection.disconnected,
+  }.entries) {
+    test('${entry.key}이면 토큰을 지우고 상태를 전달한다', () async {
+      FlutterSecureStorage.setMockInitialValues({'board_device_token': 'old'});
+      final api = ApiClient(
+        httpClient: MockClient(
+          (_) async => http.Response(jsonEncode({'code': entry.key}), 401),
+        ),
+      );
+      final board = BoardRepository(api);
+      await expectLater(board.snapshot(), throwsA(isA<ApiException>()));
+      expect(board.connection, entry.value);
+      final restarted = BoardRepository(api);
+      await restarted.restore();
+      expect(restarted.connection, BoardConnection.disconnected);
+    });
+  }
 
-  test('교체된 기기의 스트림 응답은 BOARD_REPLACED로 전달한다', () async {
-    final repo = BoardRepository(
+  test('교체 전 요청의 늦은 401은 새 토큰을 지우지 않는다', () async {
+    FlutterSecureStorage.setMockInitialValues({'board_device_token': 'old'});
+    final board = BoardRepository(
       ApiClient(
         httpClient: MockClient(
-          (_) async => http.Response('{"code":"BOARD_REPLACED"}', 401),
+          (_) async => http.Response('{"token":"new","boothId":2}', 200),
         ),
       ),
     );
-    await expectLater(
-      repo.changes('old', Completer<void>().future),
-      emitsError(
-        isA<ApiException>().having((e) => e.code, 'code', 'BOARD_REPLACED'),
-      ),
+    final started = Completer<void>();
+    final reply = Completer<void>();
+    final pending = board.authenticated((headers) {
+      expect(headers['Authorization'], 'Board old');
+      started.complete();
+      return reply.future;
+    });
+    await started.future;
+    await board.connect('123456');
+    final checked = expectLater(pending, throwsA(isA<ApiException>()));
+    reply.completeError(
+      const ApiException(statusCode: 401, code: 'BOARD_REPLACED', message: ''),
+    );
+    await checked;
+    expect(
+      await board.authenticated((h) async => h['Authorization']),
+      'Board new',
     );
   });
 }

@@ -1,80 +1,89 @@
-import 'dart:convert';
-
-import 'package:http/http.dart' as http;
+import 'package:flutter/foundation.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../api/api_client.dart';
 
-typedef BoardJson = Map<String, dynamic>;
+enum BoardConnection { disconnected, connected, replaced, expired }
 
-class BoardRepository {
-  BoardRepository(this.api);
+/// 연결 화면과 메뉴판이 공유하는 기기 인증 상태.
+class BoardRepository extends ChangeNotifier {
+  BoardRepository(this.api, {FlutterSecureStorage? storage})
+    : _storage = storage ?? const FlutterSecureStorage();
+
   final ApiClient api;
+  final FlutterSecureStorage _storage;
+  static const _key = 'board_device_token';
+  String? _token;
+  BoardConnection _connection = BoardConnection.disconnected;
+  BoardConnection get connection => _connection;
 
-  Future<String> connect(String boothCode) async {
+  // 저장 · 삭제 순서를 보장해 늦게 도착한 이전 기기의 401이 새 토큰을 지우지 않게 해요.
+  Future<void> _pending = Future.value();
+  Future<T> _inOrder<T>(Future<T> Function() operation) {
+    final result = _pending.then((_) => operation());
+    _pending = result.then<void>((_) {}, onError: (Object _, StackTrace _) {});
+    return result;
+  }
+
+  bool _restored = false;
+  Future<void> restore() => _inOrder(() async {
+    if (_restored) return;
+    final saved = await _storage.read(key: _key);
+    _restored = true;
+    _set(
+      saved,
+      saved == null ? BoardConnection.disconnected : BoardConnection.connected,
+    );
+  });
+
+  Future<int> connect(String boothCode) => _inOrder(() async {
+    if (!RegExp(r'^\d{6}$').hasMatch(boothCode)) {
+      throw const FormatException('부스 코드는 숫자 6자리예요.');
+    }
     final result = await api.post(
       '/boards/connect',
       body: {'boothCode': boothCode},
     );
-    if (result case {'token': final String token, 'boothId': int()}
+    if (result case {'token': final String token, 'boothId': final int id}
         when token.isNotEmpty) {
-      return token;
+      await _storage.write(key: _key, value: token);
+      _restored = true;
+      _set(token, BoardConnection.connected);
+      return id;
     }
     throw const FormatException('메뉴판 연결 응답을 읽을 수 없어요.');
-  }
+  });
 
-  Future<BoardJson> snapshot(String token) async {
-    final value = await api.get(
-      '/boards/me',
-      headers: {'Authorization': 'Board $token'},
-    );
-    if (value is BoardJson &&
-        value['booth'] is BoardJson &&
-        value['menus'] is List) {
-      return value;
-    }
-    throw const FormatException('메뉴판 정보를 읽을 수 없어요.');
-  }
-
-  // 구독을 먼저 열고 첫 조회를 요청해 조회·구독 사이의 변경도 반영합니다.
-  Stream<void> changes(String token, Future<void> cancel) async* {
-    final request =
-        http.AbortableRequest(
-            'GET',
-            api.buildUri('/boards/me/stream'),
-            abortTrigger: cancel,
-          )
-          ..headers.addAll({
-            'Authorization': 'Board $token',
-            'Accept': 'text/event-stream',
+  Future<T> authenticated<T>(
+    Future<T> Function(Map<String, String> headers) send,
+  ) async {
+    await restore();
+    final token = _token;
+    if (token == null) throw StateError('부스 연결이 필요해요.');
+    try {
+      return await send({'Authorization': 'Board $token'});
+    } on ApiException catch (error) {
+      if (error.statusCode == 401) {
+        await _inOrder(() async {
+          if (token != _token) return;
+          await _storage.delete(key: _key);
+          _set(null, switch (error.code) {
+            'BOARD_REPLACED' => BoardConnection.replaced,
+            'TOKEN_EXPIRED' => BoardConnection.expired,
+            _ => BoardConnection.disconnected,
           });
-    final response = await api.sendStream(request);
-    if (response.statusCode != 200) {
-      final body = await response.stream.bytesToString();
-      Object? error;
-      try {
-        error = jsonDecode(body);
-      } on FormatException {
-        error = null;
+        });
       }
-      throw ApiException.fromResponse(response.statusCode, error);
+      rethrow;
     }
-    yield null;
-    String event = '';
-    await for (final line
-        in response.stream
-            .transform(utf8.decoder)
-            .transform(const LineSplitter())) {
-      if (line.startsWith('event:')) event = line.substring(6).trim();
-      if (line.isEmpty) {
-        if (const {
-          'menu.updated',
-          'booth.status',
-          'qr.reissued',
-        }.contains(event)) {
-          yield null;
-        }
-        event = '';
-      }
-    }
+  }
+
+  Future<Object?> snapshot() =>
+      authenticated((headers) => api.get('/boards/me', headers: headers));
+
+  void _set(String? token, BoardConnection state) {
+    _token = token;
+    _connection = state;
+    notifyListeners();
   }
 }
