@@ -53,6 +53,29 @@ class ApiClient {
     return uri.replace(queryParameters: query);
   }
 
+  Future<Stream<List<int>>> openBoardStream({
+    required Map<String, String> headers,
+    required Future<void> abort,
+  }) async {
+    final request = http.AbortableRequest(
+      'GET',
+      buildUri('/boards/me/stream'),
+      abortTrigger: abort,
+    )..headers.addAll({...headers, 'Accept': 'text/event-stream'});
+    final response = await _http.send(request);
+    if (response.statusCode != 200) {
+      final body = await response.stream.bytesToString();
+      Object? error;
+      try {
+        error = jsonDecode(body);
+      } on FormatException {
+        error = null;
+      }
+      throw ApiException.fromResponse(response.statusCode, error);
+    }
+    return response.stream;
+  }
+
   /// 앱이 끝날 때 연결을 닫습니다.
   void close() => _http.close();
 

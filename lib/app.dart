@@ -6,6 +6,7 @@ import 'core/router/app_router.dart';
 import 'core/router/routes.dart';
 import 'core/theme/app_theme.dart';
 import 'data/api/api_client.dart';
+import 'state/board_feed.dart';
 import 'data/repositories/board_repository.dart';
 
 /// 키오스크 앱의 뿌리 위젯: 테마, 라우터, 공용 객체(Provider)를 연결합니다.
@@ -40,6 +41,17 @@ class _BazaarKioskAppState extends State<BazaarKioskApp> {
         ),
         ChangeNotifierProvider<BoardRepository>(
           create: (context) => BoardRepository(context.read<ApiClient>()),
+        ),
+        ChangeNotifierProvider<BoardFeed>(
+          lazy: false,
+          create: (context) {
+            final board = context.read<BoardRepository>();
+            final feed = BoardFeed(board);
+            board.restore().catchError((Object error) {
+              debugPrint('메뉴판 기기 인증을 복원할 수 없어요.');
+            });
+            return feed;
+          },
         ),
       ],
       child: MaterialApp.router(
