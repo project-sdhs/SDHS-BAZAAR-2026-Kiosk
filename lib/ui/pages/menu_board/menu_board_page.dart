@@ -1,35 +1,121 @@
-import 'package:flutter/material.dart';
+import 'dart:async';
 
-import '../../../core/theme/app_colors.dart';
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+import 'package:wakelock_plus/wakelock_plus.dart';
+
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/theme/app_typography.dart';
+import '../../../core/utils/kiosk_fullscreen.dart';
+import '../../../data/repositories/board_repository.dart';
+import '../board_connect/board_connect_form.dart';
 
-/// 메뉴판 화면 (`/`).
-///
-/// 부스 태블릿에 띄워 두고 그 부스의 메뉴와 결제 QR 을 보여 주는 화면입니다.
-/// 키오스크에서는 주문을 받지 않아요. 지금은 자리만 잡아 둔 상태(준비 중)입니다.
-class MenuBoardPage extends StatelessWidget {
+class MenuBoardPage extends StatefulWidget {
   const MenuBoardPage({super.key});
+  @override
+  State<MenuBoardPage> createState() => _MenuBoardPageState();
+}
+
+class _MenuBoardPageState extends State<MenuBoardPage>
+    with WidgetsBindingObserver {
+  late Future<void> restore;
+  @override
+  void initState() {
+    super.initState();
+    restore = context.read<BoardRepository>().restore();
+    WidgetsBinding.instance.addObserver(this);
+    unawaited(_keepAwake(true));
+  }
+
+  Future<void> _keepAwake(bool enable) async {
+    try {
+      await WakelockPlus.toggle(enable: enable);
+    } catch (_) {
+      /* 일부 브라우저는 사용자 입력 전 잠금을 허용하지 않습니다. */
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    unawaited(_keepAwake(state == AppLifecycleState.resumed));
+  }
+
+  Future<void> fullscreen() async {
+    unawaited(_keepAwake(true));
+    try {
+      await enterFullscreen();
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('이 기기에서 전체 화면을 사용할 수 없어요.')),
+        );
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    unawaited(_keepAwake(false));
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
+    final repo = context.watch<BoardRepository>();
     return Scaffold(
+      appBar: AppBar(
+        title: const Text('메뉴판'),
+        actions: [
+          IconButton(
+            tooltip: '전체 화면',
+            onPressed: fullscreen,
+            icon: const Icon(Icons.fullscreen),
+          ),
+        ],
+      ),
       body: SafeArea(
         child: Center(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(
-              horizontal: AppSpacing.screenHorizontal,
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Text('메뉴판', style: AppTypography.h1),
-                const SizedBox(height: AppSpacing.s8),
-                Text(
-                  '준비 중',
-                  style: AppTypography.body.copyWith(color: AppColors.muted),
-                ),
-              ],
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(AppSpacing.s24),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 380),
+              child: FutureBuilder<void>(
+                future: restore,
+                builder: (context, state) {
+                  if (state.connectionState != ConnectionState.done) {
+                    return const CircularProgressIndicator();
+                  }
+                  if (state.hasError) {
+                    return Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Text('저장된 연결 정보를 읽을 수 없어요.'),
+                        TextButton(
+                          onPressed: () =>
+                              setState(() => restore = repo.restore()),
+                          child: const Text('다시 시도'),
+                        ),
+                      ],
+                    );
+                  }
+                  if (repo.connection == BoardConnection.connected) {
+                    return const Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.check_circle_outline, size: 48),
+                        Text('부스에 연결됐어요', style: AppTypography.h2),
+                      ],
+                    );
+                  }
+                  return BoardConnectForm(
+                    onConnect: (code) {
+                      unawaited(_keepAwake(true));
+                      return repo.connect(code);
+                    },
+                  );
+                },
+              ),
             ),
           ),
         ),
