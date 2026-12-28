@@ -82,7 +82,9 @@ class BoardFeed extends ChangeNotifier {
 
   Future<void> _subscribe(Completer<void> session, int failures) async {
     if (session.isCompleted) return;
-    status = BoardFeedStatus.connecting;
+    status = failures == 0
+        ? BoardFeedStatus.connecting
+        : BoardFeedStatus.retrying;
     notifyListeners();
     final attempt = Completer<void>();
     _activeAttempt = attempt;
