@@ -78,6 +78,13 @@ class BoardRepository extends ChangeNotifier {
     }
   }
 
+  /// 운영자가 기기 교체 안내를 확인한 뒤 코드 입력으로 돌아갑니다.
+  void acknowledgeReplacement() {
+    if (_connection == BoardConnection.replaced) {
+      _set(null, BoardConnection.disconnected);
+    }
+  }
+
   Future<Object?> snapshot() =>
       authenticated((headers) => api.get('/boards/me', headers: headers));
 

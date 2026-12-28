@@ -8,6 +8,8 @@ import '../../../core/theme/app_spacing.dart';
 import '../../../core/theme/app_typography.dart';
 import '../../../core/utils/kiosk_fullscreen.dart';
 import '../../../data/repositories/board_repository.dart';
+import '../../../state/board_feed.dart';
+import '../../components/empty_state_view.dart';
 import '../board_connect/board_connect_form.dart';
 
 class MenuBoardPage extends StatefulWidget {
@@ -63,6 +65,9 @@ class _MenuBoardPageState extends State<MenuBoardPage>
   @override
   Widget build(BuildContext context) {
     final repo = context.watch<BoardRepository>();
+    final retrying = context.select<BoardFeed?, bool>(
+      (feed) => feed?.status == BoardFeedStatus.retrying,
+    );
     return Scaffold(
       appBar: AppBar(
         title: const Text('메뉴판'),
@@ -97,6 +102,38 @@ class _MenuBoardPageState extends State<MenuBoardPage>
                           child: const Text('다시 시도'),
                         ),
                       ],
+                    );
+                  }
+                  if (repo.connection == BoardConnection.replaced) {
+                    return Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Semantics(
+                          liveRegion: true,
+                          child: const EmptyStateView(
+                            icon: Icons.devices_outlined,
+                            title: '다른 기기가 연결됐어요',
+                            description: '이 부스의 메뉴판이 다른 기기로 옮겨졌어요. 이 기기를 다시 사용하려면 부스 코드를 입력해 주세요.',
+                          ),
+                        ),
+                        const SizedBox(height: AppSpacing.s16),
+                        FilledButton(
+                          onPressed: repo.acknowledgeReplacement,
+                          child: const Text('부스 코드 입력'),
+                        ),
+                      ],
+                    );
+                  }
+                  if (repo.connection == BoardConnection.connected &&
+                      retrying) {
+                    return Semantics(
+                      liveRegion: true,
+                      child: const EmptyStateView(
+                        icon: Icons.wifi_off_rounded,
+                        title: '메뉴판 연결이 끊겼어요',
+                        description: '다시 연결하는 중이에요. 네트워크 연결을 확인해 주세요. 연결되면 메뉴판이 자동으로 돌아와요.',
+                      ),
                     );
                   }
                   if (repo.connection == BoardConnection.connected) {
