@@ -15,6 +15,7 @@ class _StreamApi extends ApiClient {
   final second = StreamController<List<int>>();
   final reconnect = Completer<Stream<List<int>>>();
   int attempts = 0;
+  bool paused = false;
   @override
   Future<Stream<List<int>>> openBoardStream({
     required Map<String, String> headers,
@@ -39,7 +40,17 @@ class _StreamApi extends ApiClient {
     String path, {
     Map<String, String>? query,
     Map<String, String>? headers,
-  }) async => {'menus': []};
+  }) async => {
+    'booth': {
+      'name': '타코야끼',
+      'status': 'open',
+      'class': {'name': '2학년 3반'},
+      'location': {'label': '신관 2층 복도'},
+      'closeTime': '15:00',
+    },
+    'menus': [],
+    'orderingPaused': paused,
+  };
 }
 
 void main() {
@@ -61,7 +72,15 @@ void main() {
     await tester.pumpAndSettle();
     api.first.add(utf8.encode('id: start\n\n'));
     await tester.pumpAndSettle();
-    expect(find.text('부스에 연결됐어요'), findsOneWidget);
+    expect(find.text('타코야끼'), findsOneWidget);
+    for (final label in ['운영 중', '2학년 3반', '신관 2층 복도', '15:00 마감']) {
+      expect(find.text(label), findsOneWidget);
+    }
+    api.paused = true;
+    api.first.add(utf8.encode('id: pause\nevent: booth.status\ndata: {}\n\n'));
+    await tester.pumpAndSettle();
+    expect(find.text('주문 일시 정지'), findsOneWidget);
+    expect(find.text('운영 중'), findsOneWidget);
     await api.first.close();
     await tester.pumpAndSettle();
     expect(find.text('메뉴판 연결이 끊겼어요'), findsOneWidget);
@@ -71,7 +90,7 @@ void main() {
     api.reconnect.complete(api.second.stream);
     api.second.add(utf8.encode('id: restored\n\n'));
     await tester.pumpAndSettle();
-    expect(find.text('부스에 연결됐어요'), findsOneWidget);
+    expect(find.text('타코야끼'), findsOneWidget);
     await api.second.close();
     await tester.pumpAndSettle();
     await tester.pump(const Duration(seconds: 3));
