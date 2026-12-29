@@ -11,6 +11,7 @@ import '../../../data/repositories/board_repository.dart';
 import '../../../state/board_feed.dart';
 import '../../components/empty_state_view.dart';
 import '../board_connect/board_connect_form.dart';
+import 'booth_header.dart';
 
 class MenuBoardPage extends StatefulWidget {
   const MenuBoardPage({super.key});
@@ -68,6 +69,15 @@ class _MenuBoardPageState extends State<MenuBoardPage>
     final retrying = context.select<BoardFeed?, bool>(
       (feed) => feed?.status == BoardFeedStatus.retrying,
     );
+    final snapshot = context.select<BoardFeed?, Map<String, dynamic>?>(
+      (feed) => feed?.snapshot,
+    );
+    final booth = snapshot?['booth'];
+    final showHeader =
+        repo.connection == BoardConnection.connected &&
+        !retrying &&
+        booth is Map<String, dynamic> &&
+        booth['name'] is String;
     return Scaffold(
       appBar: AppBar(
         title: const Text('메뉴판'),
@@ -79,84 +89,95 @@ class _MenuBoardPageState extends State<MenuBoardPage>
           ),
         ],
       ),
-      body: SafeArea(
-        child: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(AppSpacing.s24),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 380),
-              child: FutureBuilder<void>(
-                future: restore,
-                builder: (context, state) {
-                  if (state.connectionState != ConnectionState.done) {
-                    return const CircularProgressIndicator();
-                  }
-                  if (state.hasError) {
-                    return Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Text('저장된 연결 정보를 읽을 수 없어요.'),
-                        TextButton(
-                          onPressed: () =>
-                              setState(() => restore = repo.restore()),
-                          child: const Text('다시 시도'),
-                        ),
-                      ],
-                    );
-                  }
-                  if (repo.connection == BoardConnection.replaced) {
-                    return Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Semantics(
-                          liveRegion: true,
-                          child: const EmptyStateView(
-                            icon: Icons.devices_outlined,
-                            title: '다른 기기가 연결됐어요',
-                            description: '이 부스의 메뉴판이 다른 기기로 옮겨졌어요. 이 기기를 다시 사용하려면 부스 코드를 입력해 주세요.',
-                          ),
-                        ),
-                        const SizedBox(height: AppSpacing.s16),
-                        FilledButton(
-                          onPressed: repo.acknowledgeReplacement,
-                          child: const Text('부스 코드 입력'),
-                        ),
-                      ],
-                    );
-                  }
-                  if (repo.connection == BoardConnection.connected &&
-                      retrying) {
-                    return Semantics(
-                      liveRegion: true,
-                      child: const EmptyStateView(
-                        icon: Icons.wifi_off_rounded,
-                        title: '메뉴판 연결이 끊겼어요',
-                        description: '다시 연결하는 중이에요. 네트워크 연결을 확인해 주세요. 연결되면 메뉴판이 자동으로 돌아와요.',
-                      ),
-                    );
-                  }
-                  if (repo.connection == BoardConnection.connected) {
-                    return const Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(Icons.check_circle_outline, size: 48),
-                        Text('부스에 연결됐어요', style: AppTypography.h2),
-                      ],
-                    );
-                  }
-                  return BoardConnectForm(
-                    onConnect: (code) {
-                      unawaited(_keepAwake(true));
-                      return repo.connect(code);
-                    },
-                  );
-                },
+      body: showHeader
+          ? SafeArea(
+              child: ListView(
+                children: [
+                  BoothHeader(
+                    booth: booth,
+                    orderingPaused: snapshot?['orderingPaused'] == true,
+                  ),
+                ],
+              ),
+            )
+          : SafeArea(
+              child: Center(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.all(AppSpacing.s24),
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 380),
+                    child: FutureBuilder<void>(
+                      future: restore,
+                      builder: (context, state) {
+                        if (state.connectionState != ConnectionState.done) {
+                          return const CircularProgressIndicator();
+                        }
+                        if (state.hasError) {
+                          return Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Text('저장된 연결 정보를 읽을 수 없어요.'),
+                              TextButton(
+                                onPressed: () =>
+                                    setState(() => restore = repo.restore()),
+                                child: const Text('다시 시도'),
+                              ),
+                            ],
+                          );
+                        }
+                        if (repo.connection == BoardConnection.replaced) {
+                          return Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              Semantics(
+                                liveRegion: true,
+                                child: const EmptyStateView(
+                                  icon: Icons.devices_outlined,
+                                  title: '다른 기기가 연결됐어요',
+                                  description: '이 부스의 메뉴판이 다른 기기로 옮겨졌어요. 이 기기를 다시 사용하려면 부스 코드를 입력해 주세요.',
+                                ),
+                              ),
+                              const SizedBox(height: AppSpacing.s16),
+                              FilledButton(
+                                onPressed: repo.acknowledgeReplacement,
+                                child: const Text('부스 코드 입력'),
+                              ),
+                            ],
+                          );
+                        }
+                        if (repo.connection == BoardConnection.connected &&
+                            retrying) {
+                          return Semantics(
+                            liveRegion: true,
+                            child: const EmptyStateView(
+                              icon: Icons.wifi_off_rounded,
+                              title: '메뉴판 연결이 끊겼어요',
+                              description: '다시 연결하는 중이에요. 네트워크 연결을 확인해 주세요. 연결되면 메뉴판이 자동으로 돌아와요.',
+                            ),
+                          );
+                        }
+                        if (repo.connection == BoardConnection.connected) {
+                          return const Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(Icons.check_circle_outline, size: 48),
+                              Text('부스에 연결됐어요', style: AppTypography.h2),
+                            ],
+                          );
+                        }
+                        return BoardConnectForm(
+                          onConnect: (code) {
+                            unawaited(_keepAwake(true));
+                            return repo.connect(code);
+                          },
+                        );
+                      },
+                    ),
+                  ),
+                ),
               ),
             ),
-          ),
-        ),
-      ),
     );
   }
 }
