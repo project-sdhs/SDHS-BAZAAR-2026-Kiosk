@@ -111,9 +111,10 @@ class _MenuCard extends StatelessWidget {
                   children: [
                     Text(price, style: Theme.of(context).textTheme.titleMedium),
                     const SizedBox(width: 4),
-                    const Icon(
-                      Icons.monetization_on,
-                      color: Color(0xffffae18),
+                    Image.asset(
+                      'assets/images/credit_coin.png',
+                      width: 24,
+                      height: 24,
                       semanticLabel: '크레딧',
                     ),
                   ],
