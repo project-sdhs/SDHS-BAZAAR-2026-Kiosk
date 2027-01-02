@@ -13,6 +13,7 @@ import '../../components/empty_state_view.dart';
 import '../board_connect/board_connect_form.dart';
 import 'booth_header.dart';
 import 'menu_grid.dart';
+import 'order_panel.dart';
 
 class MenuBoardPage extends StatefulWidget {
   const MenuBoardPage({super.key});
@@ -98,7 +99,33 @@ class _MenuBoardPageState extends State<MenuBoardPage>
                     booth: booth,
                     orderingPaused: snapshot?['orderingPaused'] == true,
                   ),
-                  MenuGrid(snapshot: snapshot!),
+                  LayoutBuilder(
+                    builder: (context, constraints) {
+                      final grid = MenuGrid(snapshot: snapshot!);
+                      final value = snapshot['orderQrValue'];
+                      if (booth['status'] != 'open' ||
+                          snapshot['orderingPaused'] == true ||
+                          value is! String ||
+                          value.trim().isEmpty)
+                        return grid;
+                      final panel = OrderPanel(value: value);
+                      if (constraints.maxWidth < 760) {
+                        return Column(children: [panel, grid]);
+                      }
+                      return Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(child: grid),
+                          SizedBox(
+                            width: (constraints.maxWidth * 0.3125)
+                                .clamp(280.0, 400.0)
+                                .toDouble(),
+                            child: panel,
+                          ),
+                        ],
+                      );
+                    },
+                  ),
                 ],
               ),
             )
