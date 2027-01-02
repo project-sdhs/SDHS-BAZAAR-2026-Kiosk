@@ -12,6 +12,7 @@ import '../../../state/board_feed.dart';
 import '../../components/empty_state_view.dart';
 import '../board_connect/board_connect_form.dart';
 import 'booth_header.dart';
+import 'menu_grid.dart';
 
 class MenuBoardPage extends StatefulWidget {
   const MenuBoardPage({super.key});
@@ -97,6 +98,7 @@ class _MenuBoardPageState extends State<MenuBoardPage>
                     booth: booth,
                     orderingPaused: snapshot?['orderingPaused'] == true,
                   ),
+                  MenuGrid(snapshot: snapshot!),
                 ],
               ),
             )
